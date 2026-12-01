@@ -9,10 +9,26 @@ import {
   cashLedgerApi,
   Shift,
   CashDrawer,
-  ShiftOpeningDefaults,
   ShiftCashLedgerSummary,
   PagedResult
 } from '@/lib/api';
+import { Modal } from '@/components/ui/Modal';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { Textarea } from '@/components/ui/Textarea';
+import { OpenShiftModal } from '@/components/shifts/OpenShiftModal';
+import {
+  Wallet,
+  Plus,
+  Edit2,
+  Trash2,
+  Power,
+  CheckCircle2,
+  AlertTriangle,
+  Clock,
+  FileText,
+  X,
+} from 'lucide-react';
 
 export default function ShiftsPage() {
   const { user } = useAuth();
@@ -34,21 +50,13 @@ export default function ShiftsPage() {
 
   // Modals
   const [showOpenModal, setShowOpenModal] = useState<boolean>(false);
+  const [preselectedDrawerId, setPreselectedDrawerId] = useState<string | undefined>(undefined);
   const [showCloseModal, setShowCloseModal] = useState<boolean>(false);
   const [closingShiftTarget, setClosingShiftTarget] = useState<Shift | null>(null);
   const [closingShiftSummary, setClosingShiftSummary] = useState<ShiftCashLedgerSummary | null>(null);
   const [showAddDrawerModal, setShowAddDrawerModal] = useState<boolean>(false);
   const [editingDrawer, setEditingDrawer] = useState<CashDrawer | null>(null);
   const [selectedShiftForDetail, setSelectedShiftForDetail] = useState<Shift | null>(null);
-
-  // Open Shift Form State
-  const [selectedDrawerId, setSelectedDrawerId] = useState<string>('');
-  const [openingDefaults, setOpeningDefaults] = useState<ShiftOpeningDefaults | null>(null);
-  const [loadingDefaults, setLoadingDefaults] = useState<boolean>(false);
-  const [openingFloat, setOpeningFloat] = useState<string>('');
-  const [openingDifferenceReason, setOpeningDifferenceReason] = useState<string>('');
-  const [openSubmitting, setOpenSubmitting] = useState<boolean>(false);
-  const [openError, setOpenError] = useState<string | null>(null);
 
   // Close Shift Form State
   const [actualClosingCash, setActualClosingCash] = useState<string>('');
@@ -125,80 +133,6 @@ export default function ShiftsPage() {
     fetchDrawers();
     fetchHistory();
   }, [fetchActiveShift, fetchDrawers, fetchHistory]);
-
-  // Handle Drawer Selection in Open Modal
-  const handleDrawerSelect = async (drawerId: string) => {
-    setSelectedDrawerId(drawerId);
-    setOpenError(null);
-    if (!drawerId) {
-      setOpeningDefaults(null);
-      setOpeningFloat('');
-      return;
-    }
-
-    try {
-      setLoadingDefaults(true);
-      const defaults = await shiftApi.getOpeningDefaults(drawerId);
-      setOpeningDefaults(defaults);
-      setOpeningFloat(defaults.systemExpectedOpeningBalance.toFixed(2));
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to fetch opening float defaults';
-      setOpenError(msg);
-    } finally {
-      setLoadingDefaults(false);
-    }
-  };
-
-  // Submit Open Shift
-  const handleOpenShift = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeBranchId || !selectedDrawerId) {
-      setOpenError('Please select an active cash drawer.');
-      return;
-    }
-
-    const floatNum = parseFloat(openingFloat);
-    if (isNaN(floatNum) || floatNum < 0) {
-      setOpenError('Please enter a valid non-negative opening cash amount.');
-      return;
-    }
-
-    const expectedFloat = openingDefaults?.systemExpectedOpeningBalance ?? 0;
-    const diff = floatNum - expectedFloat;
-    if (diff !== 0 && !openingDifferenceReason.trim()) {
-      setOpenError(`An explanation reason is mandatory for the opening balance difference of Rs. ${Math.abs(diff).toFixed(2)}.`);
-      return;
-    }
-
-    try {
-      setOpenSubmitting(true);
-      setOpenError(null);
-      await shiftApi.openShift({
-        branchId: activeBranchId,
-        cashDrawerId: selectedDrawerId,
-        openingBalance: floatNum,
-        openingDifferenceReason: diff !== 0 ? openingDifferenceReason.trim() : undefined,
-      });
-
-      setAlertMessage({ type: 'success', message: 'Cashier shift opened successfully!' });
-      setShowOpenModal(false);
-      resetOpenForm();
-      await Promise.all([fetchActiveShift(), fetchDrawers(), fetchHistory()]);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to open shift.';
-      setOpenError(msg);
-    } finally {
-      setOpenSubmitting(false);
-    }
-  };
-
-  const resetOpenForm = () => {
-    setSelectedDrawerId('');
-    setOpeningDefaults(null);
-    setOpeningFloat('');
-    setOpeningDifferenceReason('');
-    setOpenError(null);
-  };
 
   // Prepare Close Modal
   const initiateCloseShift = (target: Shift) => {
@@ -357,11 +291,6 @@ export default function ShiftsPage() {
     }
   };
 
-  // Calculations for open modal
-  const openFloatNum = parseFloat(openingFloat) || 0;
-  const sysExpectedFloat = openingDefaults?.systemExpectedOpeningBalance ?? 0;
-  const openDiscrepancy = Math.round((openFloatNum - sysExpectedFloat) * 100) / 100;
-
   // Calculations for close modal
   const targetShift = closingShiftTarget || activeShift;
   const closeActualNum = parseFloat(actualClosingCash) || 0;
@@ -382,29 +311,33 @@ export default function ShiftsPage() {
             }`}
           >
             <div className="flex items-center space-x-3">
-              <span className="text-xl">{alertMessage.type === 'success' ? '' : ''}</span>
+              {alertMessage.type === 'success' ? (
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+              ) : (
+                <AlertTriangle className="w-5 h-5 text-rose-600 flex-shrink-0" />
+              )}
               <span className="text-sm font-medium">{alertMessage.message}</span>
             </div>
             <button
               onClick={() => setAlertMessage(null)}
-              className="text-gray-400 hover:text-gray-600 font-bold ml-4"
+              className="text-gray-400 hover:text-gray-600 ml-4"
             >
-              ✕
+              <X className="w-4 h-4" />
             </button>
           </div>
         )}
 
         {/* Page Header */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-[#E2E6E3]">
           <div>
             <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#123B32] to-[#1B6543] flex items-center justify-center text-white text-xl shadow">
-                
+              <div className="w-10 h-10 rounded-xl bg-[#123B32] flex items-center justify-center text-[#B89A60] shadow-xs">
+                <Wallet className="w-5 h-5" />
               </div>
               <div>
-                <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Shift Opening & Closing</h1>
-                <p className="text-sm text-gray-500">
-                  Manage physical cash drawer shifts, opening floats, active cashier sessions, and end-of-shift reconciliation.
+                <h1 className="text-xl font-bold text-[#123B32] tracking-tight">Shift Opening & Closing</h1>
+                <p className="text-xs text-[#69736E] mt-0.5">
+                  Manage physical cash drawer shifts, opening floats, and end-of-shift reconciliation.
                 </p>
               </div>
             </div>
@@ -412,7 +345,10 @@ export default function ShiftsPage() {
 
           <div className="flex items-center space-x-3">
             {canManageDrawers && (
-              <button
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<Plus className="w-4 h-4" />}
                 onClick={() => {
                   setEditingDrawer(null);
                   setDrawerCodeInput('');
@@ -420,45 +356,38 @@ export default function ShiftsPage() {
                   setDrawerDescInput('');
                   setShowAddDrawerModal(true);
                 }}
-                className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-50 shadow-sm transition-colors flex items-center space-x-1.5"
               >
-                <span></span>
-                <span>New Drawer</span>
-              </button>
+                New Drawer
+              </Button>
             )}
             {(!activeShift || !activeShift.id) && canStartShift && (
-              <button
-                onClick={() => {
-                  setShowOpenModal(true);
-                  if (drawers.length > 0 && !selectedDrawerId) {
-                    const firstAvail = drawers.find((d) => !d.hasActiveShift && d.isActive);
-                    if (firstAvail) handleDrawerSelect(firstAvail.id);
-                  }
-                }}
-                className="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#123B32] to-[#1B6543] hover:from-[#155438] hover:to-[#238055] rounded-xl shadow-md transition-all flex items-center space-x-2 border border-[#B89A60]/40"
+              <Button
+                variant="primary"
+                size="md"
+                leftIcon={<Plus className="w-4 h-4" />}
+                onClick={() => setShowOpenModal(true)}
               >
-                <span></span>
-                <span>Open Shift</span>
-              </button>
+                Open Shift
+              </Button>
             )}
             {activeShift && activeShift.id && canEndShift && (
-              <button
+              <Button
+                variant="danger"
+                size="md"
                 onClick={() => initiateCloseShift(activeShift)}
-                className="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#991b1b] to-[#b91c1c] hover:from-[#7f1d1d] hover:to-[#991b1b] rounded-xl shadow-md transition-all flex items-center space-x-2"
               >
-                <span></span>
-                <span>Close Active Shift</span>
-              </button>
+                Close Active Shift
+              </Button>
             )}
           </div>
         </div>
 
         {/* Active Cashier Shift Banner */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+        <div className="bg-white rounded-2xl shadow-sm border border-[#E2E6E3] overflow-hidden">
           <div className="p-6">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-bold text-gray-900 flex items-center space-x-2">
-                <span></span>
+              <h2 className="text-sm font-bold text-[#123B32] uppercase tracking-wider flex items-center space-x-2">
+                <Clock className="w-4 h-4 text-[#B89A60]" />
                 <span>Your Active Shift Status</span>
               </h2>
               {loadingActiveShift ? (
@@ -517,9 +446,9 @@ export default function ShiftsPage() {
                 </div>
               </div>
             ) : (
-              <div className="p-6 rounded-xl bg-amber-50/60 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="p-5 rounded-xl bg-amber-50/60 border border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start space-x-3">
-                  <span className="text-2xl mt-0.5"></span>
+                  <Clock className="w-5 h-5 text-amber-700 mt-0.5 flex-shrink-0" />
                   <div>
                     <h3 className="text-sm font-bold text-amber-900">Shift opening is required before POS sales</h3>
                     <p className="text-xs text-amber-700 mt-0.5">
@@ -528,18 +457,13 @@ export default function ShiftsPage() {
                   </div>
                 </div>
                 {canStartShift && (
-                  <button
-                    onClick={() => {
-                      setShowOpenModal(true);
-                      if (drawers.length > 0 && !selectedDrawerId) {
-                        const firstAvail = drawers.find((d) => !d.hasActiveShift && d.isActive);
-                        if (firstAvail) handleDrawerSelect(firstAvail.id);
-                      }
-                    }}
-                    className="whitespace-nowrap px-4 py-2 text-xs font-bold text-white bg-[#123B32] hover:bg-[#1B6543] rounded-lg shadow transition"
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setShowOpenModal(true)}
                   >
                     Open Shift Now
-                  </button>
+                  </Button>
                 )}
               </div>
             )}
@@ -635,7 +559,7 @@ export default function ShiftsPage() {
                       {d.isActive && !d.hasActiveShift && (!activeShift || !activeShift.id) && canStartShift && (
                         <button
                           onClick={() => {
-                            handleDrawerSelect(d.id);
+                            setPreselectedDrawerId(d.id);
                             setShowOpenModal(true);
                           }}
                           className="text-xs font-bold text-[#123B32] hover:underline"
@@ -653,24 +577,24 @@ export default function ShiftsPage() {
                               setDrawerDescInput(d.description || '');
                               setShowAddDrawerModal(true);
                             }}
-                            className="p-1 hover:text-gray-700 hover:bg-gray-100 rounded text-xs"
+                            className="p-1 hover:text-[#123B32] hover:bg-gray-100 rounded text-xs"
                             title="Edit Drawer"
                           >
-                            
+                            <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleToggleDrawerStatus(d)}
-                            className="p-1 hover:text-gray-700 hover:bg-gray-100 rounded text-xs"
+                            className="p-1 hover:text-amber-700 hover:bg-gray-100 rounded text-xs"
                             title={d.isActive ? 'Deactivate Drawer' : 'Activate Drawer'}
                           >
-                            {d.isActive ? '⏸️' : '▶️'}
+                            <Power className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => handleDeleteDrawer(d)}
                             className="p-1 hover:text-rose-600 hover:bg-rose-50 rounded text-xs"
                             title="Delete Drawer"
                           >
-                            
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       )}
@@ -871,449 +795,269 @@ export default function ShiftsPage() {
         </div>
       </div>
 
-      {/* ========================================================================= */}
-      {/* MODAL 1: OPEN SHIFT                                                      */}
-      {/* ========================================================================= */}
-      {showOpenModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 relative">
-            <button
-              onClick={() => {
-                setShowOpenModal(false);
-                resetOpenForm();
-              }}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-lg font-bold"
-            >
-              ✕
-            </button>
+      {/* MODAL 1: OPEN SHIFT */}
+      <OpenShiftModal
+        isOpen={showOpenModal}
+        onClose={() => {
+          setShowOpenModal(false);
+          setPreselectedDrawerId(undefined);
+        }}
+        branchId={activeBranchId}
+        initialDrawerId={preselectedDrawerId}
+        onSuccess={async (opened) => {
+          setAlertMessage({
+            type: 'success',
+            message: `Shift ${opened.shiftNumber} opened on ${opened.cashDrawerName}!`,
+          });
+          await Promise.all([fetchActiveShift(), fetchDrawers(), fetchHistory()]);
+        }}
+      />
 
-            <div className="flex items-center space-x-3 mb-5">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center text-lg font-bold">
-                
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-gray-900">Open Cashier Shift</h3>
-                <p className="text-xs text-gray-500">Assign drawer and verify initial opening physical float cash.</p>
-              </div>
-            </div>
-
-            {openError && (
-              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start space-x-2">
-                <span></span>
-                <span>{openError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleOpenShift} className="space-y-4">
-              {/* Drawer Selector */}
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                  Cash Drawer <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={selectedDrawerId}
-                  onChange={(e) => handleDrawerSelect(e.target.value)}
-                  className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2.5 bg-white text-gray-800 focus:outline-none focus:ring-2 focus:ring-[#123B32]"
-                  required
-                >
-                  <option value="">-- Select Cash Drawer --</option>
-                  {drawers.map((d) => (
-                    <option key={d.id} value={d.id} disabled={d.hasActiveShift || !d.isActive}>
-                      {d.drawerCode} - {d.name} {!d.isActive ? '(Disabled)' : d.hasActiveShift ? '(Already In Use)' : '(Available)'}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* System Expected Float Alert */}
-              {loadingDefaults ? (
-                <div className="p-3 bg-gray-50 rounded-xl text-xs text-gray-400 text-center animate-pulse">
-                  Retrieving previous shift closing cash baseline...
-                </div>
-              ) : openingDefaults && (
-                <div className="p-3.5 bg-blue-50/70 border border-blue-200 rounded-xl">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-blue-900">System Expected Opening Float:</span>
-                    <span className="text-sm font-extrabold text-blue-900 font-mono">
-                      Rs. {(openingDefaults.systemExpectedOpeningBalance ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-blue-700 mt-1">
-                    {openingDefaults.previousShiftNumber ? (
-                      <>Derived from previous closed shift #{openingDefaults.previousShiftNumber} actual closing cash.</>
-                    ) : (
-                      <>First shift on this drawer (default float Rs. 0.00).</>
-                    )}
-                  </p>
-                </div>
-              )}
-
-              {/* Physical Counted Float Input */}
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                  Physical Counted Opening Cash (Rs.) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={openingFloat}
-                  onChange={(e) => setOpeningFloat(e.target.value)}
-                  placeholder="e.g. 25,000.00"
-                  className="w-full text-base font-mono font-bold border border-gray-300 rounded-xl px-3 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#123B32]"
-                  required
-                />
-              </div>
-
-              {/* Opening Difference Alert & Reason */}
-              {openDiscrepancy !== 0 && selectedDrawerId && (
-                <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-2">
-                  <div className="flex items-center justify-between text-xs font-bold text-amber-900">
-                    <span>Discrepancy Detected:</span>
-                    <span className="font-mono">
-                      {openDiscrepancy > 0 ? '+' : ''}Rs. {(openDiscrepancy ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-800">
-                    Physical counted cash does not match system expected float. A mandatory reason is required by store policy.
-                  </p>
-                  <div>
-                    <label className="block text-[11px] font-bold text-amber-900 uppercase tracking-wider mb-1">
-                      Mandatory Discrepancy Reason <span className="text-rose-600">*</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={openingDifferenceReason}
-                      onChange={(e) => setOpeningDifferenceReason(e.target.value)}
-                      placeholder="Explain why the opening cash differs from the previous closing balance"
-                      className="w-full text-xs border border-amber-300 rounded-lg p-2 bg-white text-gray-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
-                      required
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div className="pt-2 flex items-center justify-end space-x-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowOpenModal(false);
-                    resetOpenForm();
-                  }}
-                  className="px-4 py-2 text-xs font-semibold text-gray-600 hover:text-gray-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={openSubmitting || !selectedDrawerId}
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-[#123B32] to-[#1B6543] hover:from-[#155438] hover:to-[#238055] rounded-xl shadow disabled:opacity-50 transition"
-                >
-                  {openSubmitting ? 'Opening Shift...' : 'Confirm & Open Shift'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL 2: CLOSE SHIFT & RECONCILIATION                                     */}
-      {/* ========================================================================= */}
-      {showCloseModal && targetShift && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 relative">
-            <button
+      {/* MODAL 2: CLOSE SHIFT & RECONCILIATION */}
+      <Modal
+        isOpen={Boolean(showCloseModal && targetShift)}
+        onClose={() => {
+          if (closeSubmitting) return;
+          setShowCloseModal(false);
+          setClosingShiftTarget(null);
+        }}
+        title={isTargetOverride ? 'Management Override Close' : 'Close Shift Reconciliation'}
+        description={
+          targetShift
+            ? `Shift #${targetShift.shiftNumber} • ${targetShift.cashDrawerName}${
+                isTargetOverride ? ` (Cashier: ${targetShift.cashierName})` : ''
+              }`
+            : undefined
+        }
+        maxWidth="lg"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={closeSubmitting}
               onClick={() => {
                 setShowCloseModal(false);
                 setClosingShiftTarget(null);
               }}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-lg font-bold"
             >
-              ✕
-            </button>
-
-            <div className="flex items-center space-x-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-rose-100 text-rose-800 flex items-center justify-center text-lg font-bold">
-                
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-gray-900">
-                  {isTargetOverride ? 'Management Override Close' : 'Close Shift Reconciliation'}
-                </h3>
-                <p className="text-xs text-gray-500">
-                  Shift #{targetShift.shiftNumber} • {targetShift.cashDrawerName}
-                  {isTargetOverride && ` (Cashier: ${targetShift.cashierName})`}
-                </p>
-              </div>
-            </div>
-
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="close-shift-form"
+              variant="danger"
+              size="md"
+              isLoading={closeSubmitting}
+              disabled={!closeConfirm}
+            >
+              Confirm Shift Close
+            </Button>
+          </>
+        }
+      >
+        {targetShift && (
+          <form id="close-shift-form" onSubmit={handleCloseShift} className="space-y-4">
             {isTargetOverride && (
-              <div className="mb-4 p-3 bg-purple-50 border border-purple-200 rounded-xl text-xs text-purple-900">
-                <span className="font-bold">Management Override Notice:</span> You are closing a shift owned by{' '}
-                <span className="font-bold">{targetShift.cashierName}</span>. Your user identity will be audited as the closing authority.
+              <div className="p-3 bg-purple-50 border border-purple-200 rounded-lg text-xs text-purple-900">
+                <span className="font-bold">Management Override:</span> You are closing a shift owned by{' '}
+                <span className="font-bold">{targetShift.cashierName}</span>.
               </div>
             )}
 
             {closeError && (
-              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start space-x-2">
-                <span></span>
+              <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
                 <span>{closeError}</span>
               </div>
             )}
 
-            <form onSubmit={handleCloseShift} className="space-y-4">
-              {/* Balances Summary Box */}
-              <div className="p-4 bg-gray-50 rounded-xl border border-gray-200 space-y-2">
-                <div className="flex items-center justify-between text-xs text-gray-600">
-                  <span>Opening Float ({targetShift?.currencyCode || 'LKR'}):</span>
-                  <span className="font-mono font-semibold text-gray-800">
-                    Rs. {(targetShift?.openingBalance ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                {closingShiftSummary && (
-                  <>
-                    <div className="flex items-center justify-between text-xs text-emerald-700">
-                      <span>Total Posted Cash In (+):</span>
-                      <span className="font-mono font-semibold">
-                        + Rs. {(closingShiftSummary.totalCashIn ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-xs text-rose-700">
-                      <span>Total Posted Cash Out (-):</span>
-                      <span className="font-mono font-semibold">
-                        - Rs. {(closingShiftSummary.totalCashOut ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
-                      </span>
-                    </div>
-                  </>
-                )}
-                <div className="flex items-center justify-between text-xs text-gray-600 border-t border-gray-200 pt-2">
-                  <span className="font-bold text-gray-900">Backend Expected Closing Cash:</span>
-                  <span className="font-mono font-extrabold text-[#123B32] text-sm">
-                    Rs. {(closeExpectedNum ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <p className="text-[10px] text-gray-400">
-                  *Authoritative backend calculation (Opening + Total In − Total Out).
-                </p>
+            <div className="p-4 bg-[#F8F7F4] rounded-lg border border-[#E2E6E3] space-y-2">
+              <div className="flex items-center justify-between text-xs text-[#69736E]">
+                <span>Opening Float ({targetShift.currencyCode || 'LKR'})</span>
+                <span className="font-mono font-semibold text-[#202824]">
+                  Rs. {(targetShift.openingBalance ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                </span>
               </div>
-
-              {/* Physical Cash Counted Input */}
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                  Physical Cash Counted (Rs.) <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={actualClosingCash}
-                  onChange={(e) => setActualClosingCash(e.target.value)}
-                  placeholder="e.g. 25,000.00"
-                  className="w-full text-lg font-mono font-extrabold border border-gray-300 rounded-xl px-3 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#123B32]"
-                  required
-                />
-              </div>
-
-              {/* Variance Indicator */}
-              <div
-                className={`p-3.5 rounded-xl border ${
-                  closeVariance === 0
-                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                    : closeVariance < 0
-                    ? 'bg-rose-50 border-rose-300 text-rose-900'
-                    : 'bg-blue-50 border-blue-300 text-blue-900'
-                }`}
-              >
-                <div className="flex items-center justify-between text-xs font-bold">
-                  <span>Reconciliation Status:</span>
-                  <span className="font-mono text-sm">
-                    {closeVariance === 0 ? (
-                      'Balanced (0.00)'
-                    ) : closeVariance < 0 ? (
-                      ` Shortage: Rs. ${Math.abs(closeVariance ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`
-                    ) : (
-                      ` Surplus: +Rs. ${(closeVariance ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`
-                    )}
-                  </span>
-                </div>
-
-                {closeVariance !== 0 && (
-                  <div className="mt-3 pt-2 border-t border-current/20">
-                    <label className="block text-[11px] font-bold uppercase tracking-wider mb-1">
-                      Closing Notes <span className="text-rose-600">*</span>
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={closingNotes}
-                      onChange={(e) => setClosingNotes(e.target.value)}
-                      placeholder="Explain why physical cash counted does not match expected closing cash"
-                      className="w-full text-xs border rounded-lg p-2 bg-white text-gray-900 focus:outline-none"
-                      required
-                    />
+              {closingShiftSummary && (
+                <>
+                  <div className="flex items-center justify-between text-xs text-emerald-700">
+                    <span>Total Posted Cash In (+)</span>
+                    <span className="font-mono font-semibold">
+                      + Rs. {(closingShiftSummary.totalCashIn ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                    </span>
                   </div>
-                )}
+                  <div className="flex items-center justify-between text-xs text-rose-700">
+                    <span>Total Posted Cash Out (-)</span>
+                    <span className="font-mono font-semibold">
+                      - Rs. {(closingShiftSummary.totalCashOut ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </>
+              )}
+              <div className="flex items-center justify-between text-xs border-t border-[#E2E6E3] pt-2">
+                <span className="font-bold text-[#202824]">Backend Expected Closing Cash</span>
+                <span className="font-mono font-extrabold text-[#123B32] text-sm">
+                  Rs. {(closeExpectedNum ?? 0).toLocaleString('en-LK', { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <Input
+              label="Physical Cash Counted"
+              unit="Rs."
+              requiredIndicator
+              required
+              type="number"
+              step="0.01"
+              min="0"
+              value={actualClosingCash}
+              onChange={(e) => setActualClosingCash(e.target.value)}
+              placeholder="0.00"
+            />
+
+            <div
+              className={`p-3.5 rounded-lg border ${
+                closeVariance === 0
+                  ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                  : closeVariance < 0
+                  ? 'bg-rose-50 border-rose-300 text-rose-900'
+                  : 'bg-blue-50 border-blue-300 text-blue-900'
+              }`}
+            >
+              <div className="flex items-center justify-between text-xs font-bold">
+                <span>Reconciliation Status</span>
+                <span className="font-mono text-sm">
+                  {closeVariance === 0
+                    ? 'Balanced (0.00)'
+                    : closeVariance < 0
+                    ? `Shortage: Rs. ${Math.abs(closeVariance).toLocaleString('en-LK', { minimumFractionDigits: 2 })}`
+                    : `Surplus: +Rs. ${closeVariance.toLocaleString('en-LK', { minimumFractionDigits: 2 })}`}
+                </span>
               </div>
 
-              {/* Override Reason (Mandatory when closing another cashier's shift) */}
-              {isTargetOverride && (
-                <div>
-                  <label className="block text-xs font-bold text-purple-900 uppercase tracking-wider mb-1">
-                    Mandatory Management Override Reason <span className="text-rose-600">*</span>
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={overrideReason}
-                    onChange={(e) => setOverrideReason(e.target.value)}
-                    placeholder="Explain why management is closing this shift on behalf of the cashier..."
-                    className="w-full text-xs border border-purple-300 rounded-xl p-2.5 text-gray-900 focus:outline-none focus:ring-1 focus:ring-purple-500"
+              {closeVariance !== 0 && (
+                <div className="mt-3 pt-2.5 border-t border-current/20">
+                  <Textarea
+                    label="Closing Notes"
+                    requiredIndicator
                     required
+                    rows={2}
+                    value={closingNotes}
+                    onChange={(e) => setClosingNotes(e.target.value)}
+                    placeholder="Explain why physical cash counted does not match expected closing cash"
                   />
                 </div>
               )}
+            </div>
 
-              {/* Confirmation Checkbox */}
-              <div className="flex items-start space-x-2 pt-1">
-                <input
-                  type="checkbox"
-                  id="closeConfirm"
-                  checked={closeConfirm}
-                  onChange={(e) => setCloseConfirm(e.target.checked)}
-                  className="mt-0.5 rounded border-gray-300 text-[#123B32] focus:ring-[#123B32]"
-                  required
-                />
-                <label htmlFor="closeConfirm" className="text-xs text-gray-700 font-medium">
-                  I confirm that physical cash was counted and verified. Closed shifts are immutable historical audit records.
-                </label>
-              </div>
+            {isTargetOverride && (
+              <Textarea
+                label="Mandatory Management Override Reason"
+                requiredIndicator
+                required
+                rows={2}
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                placeholder="Explain why management is closing this shift on behalf of the cashier..."
+              />
+            )}
 
-              {/* Action Buttons */}
-              <div className="pt-2 flex items-center justify-end space-x-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCloseModal(false);
-                    setClosingShiftTarget(null);
-                  }}
-                  className="px-4 py-2 text-xs font-semibold text-gray-600 hover:text-gray-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={closeSubmitting || !closeConfirm}
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-rose-700 hover:bg-rose-800 rounded-xl shadow disabled:opacity-50 transition"
-                >
-                  {closeSubmitting ? 'Closing & Reconciling...' : 'Confirm Shift Close'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+            <label htmlFor="closeConfirm" className="flex items-start space-x-2 pt-1 cursor-pointer">
+              <input
+                type="checkbox"
+                id="closeConfirm"
+                checked={closeConfirm}
+                onChange={(e) => setCloseConfirm(e.target.checked)}
+                className="mt-0.5 rounded border-gray-300 text-[#123B32] focus:ring-[#123B32]"
+                required
+              />
+              <span className="text-xs text-[#202824] font-medium">
+                I confirm that physical cash was counted and verified. Closed shifts are immutable historical audit records.
+              </span>
+            </label>
+          </form>
+        )}
+      </Modal>
 
-      {/* ========================================================================= */}
-      {/* MODAL 3: ADD / EDIT CASH DRAWER                                           */}
-      {/* ========================================================================= */}
-      {showAddDrawerModal && (
-        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-gray-100 relative">
-            <button
+      {/* MODAL 3: ADD / EDIT CASH DRAWER */}
+      <Modal
+        isOpen={showAddDrawerModal}
+        onClose={() => {
+          if (drawerSubmitting) return;
+          setShowAddDrawerModal(false);
+          setEditingDrawer(null);
+          setDrawerError(null);
+        }}
+        title={editingDrawer ? 'Edit Cash Drawer' : 'Register Cash Drawer'}
+        description={
+          editingDrawer
+            ? `Update details for ${editingDrawer.drawerCode}`
+            : 'Add physical cash drawer to the active branch.'
+        }
+        maxWidth="md"
+        footer={
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={drawerSubmitting}
               onClick={() => {
                 setShowAddDrawerModal(false);
                 setEditingDrawer(null);
                 setDrawerError(null);
               }}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-lg font-bold"
             >
-              ✕
-            </button>
-
-            <div className="flex items-center space-x-3 mb-4">
-              <div className="w-10 h-10 rounded-xl bg-[#123B32]/10 text-[#123B32] flex items-center justify-center text-lg font-bold">
-                
-              </div>
-              <div>
-                <h3 className="text-lg font-bold text-gray-900">
-                  {editingDrawer ? 'Edit Cash Drawer' : 'Register Cash Drawer'}
-                </h3>
-                <p className="text-xs text-gray-500">
-                  {editingDrawer ? `Update details for ${editingDrawer.drawerCode}` : 'Add physical cash drawer to the active branch.'}
-                </p>
-              </div>
-            </div>
-
-            {drawerError && (
-              <div className="mb-4 p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-800 flex items-start space-x-2">
-                <span></span>
-                <span>{drawerError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSaveDrawer} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                  Drawer Code <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. TILL-01"
-                  value={drawerCodeInput}
-                  onChange={(e) => setDrawerCodeInput(e.target.value)}
-                  className="w-full text-sm font-mono border border-gray-300 rounded-xl px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#123B32]"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">
-                  Drawer Name <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Main Sales Counter"
-                  value={drawerNameInput}
-                  onChange={(e) => setDrawerNameInput(e.target.value)}
-                  className="w-full text-sm border border-gray-300 rounded-xl px-3 py-2 text-gray-900 focus:outline-none focus:ring-2 focus:ring-[#123B32]"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-gray-600 mb-1">Description (Optional)</label>
-                <textarea
-                  rows={2}
-                  placeholder="Describe the drawer's physical location or purpose"
-                  value={drawerDescInput}
-                  onChange={(e) => setDrawerDescInput(e.target.value)}
-                  className="w-full text-xs border border-gray-300 rounded-xl p-2.5 text-gray-800 focus:outline-none focus:ring-1 focus:ring-[#123B32]"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end space-x-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddDrawerModal(false);
-                    setEditingDrawer(null);
-                  }}
-                  className="px-4 py-2 text-xs font-semibold text-gray-600 hover:text-gray-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={drawerSubmitting}
-                  className="px-5 py-2.5 text-xs font-bold text-white bg-[#123B32] hover:bg-[#1B6543] rounded-xl shadow transition"
-                >
-                  {drawerSubmitting ? 'Saving...' : editingDrawer ? 'Update Drawer' : 'Register Drawer'}
-                </button>
-              </div>
-            </form>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              form="drawer-form"
+              variant="primary"
+              size="md"
+              isLoading={drawerSubmitting}
+            >
+              {editingDrawer ? 'Update Drawer' : 'Register Drawer'}
+            </Button>
+          </>
+        }
+      >
+        {drawerError && (
+          <div className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex items-start gap-2">
+            <AlertTriangle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
+            <span>{drawerError}</span>
           </div>
-        </div>
-      )}
+        )}
+
+        <form id="drawer-form" onSubmit={handleSaveDrawer} className="space-y-4">
+          <Input
+            label="Drawer Code"
+            requiredIndicator
+            required
+            placeholder="e.g. TILL-01"
+            value={drawerCodeInput}
+            onChange={(e) => setDrawerCodeInput(e.target.value)}
+          />
+          <Input
+            label="Drawer Name"
+            requiredIndicator
+            required
+            placeholder="e.g. Main Sales Counter"
+            value={drawerNameInput}
+            onChange={(e) => setDrawerNameInput(e.target.value)}
+          />
+          <Textarea
+            label="Description"
+            required={false}
+            rows={2}
+            placeholder="Describe the drawer's physical location or purpose"
+            value={drawerDescInput}
+            onChange={(e) => setDrawerDescInput(e.target.value)}
+          />
+        </form>
+      </Modal>
 
       {/* ========================================================================= */}
       {/* MODAL 4: SHIFT AUDIT DETAILS                                              */}

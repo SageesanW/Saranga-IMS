@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Modal } from '@/components/ui/Modal';
 import { Badge } from '@/components/ui/Badge';
+import { OpenShiftModal } from '@/components/shifts/OpenShiftModal';
 import {
   CreditCard,
   Banknote,
@@ -63,6 +64,7 @@ export default function PosTerminalPage() {
   // Shift & Cashier State
   const [activeShift, setActiveShift] = useState<Shift | null>(null);
   const [isLoadingShift, setIsLoadingShift] = useState(true);
+  const [showOpenShiftModal, setShowOpenShiftModal] = useState(false);
 
   // Step in POS: 'CART' (scanning & negotiation) or 'PAYMENT' (settlement)
   const [posStep, setPosStep] = useState<'CART' | 'PAYMENT'>('CART');
@@ -541,13 +543,21 @@ export default function PosTerminalPage() {
               </p>
             </div>
           </div>
-          <a href="/shifts">
-            <Button variant="primary" size="sm">
-              Open Shift Now &rarr;
-            </Button>
-          </a>
+          <Button variant="primary" size="sm" onClick={() => setShowOpenShiftModal(true)}>
+            Open Shift Now &rarr;
+          </Button>
         </div>
       )}
+
+      <OpenShiftModal
+        isOpen={showOpenShiftModal}
+        onClose={() => setShowOpenShiftModal(false)}
+        branchId={activeBranch?.id ?? null}
+        onSuccess={(opened) => {
+          setActiveShift(opened);
+          setInfoMsg(`Shift #${opened.shiftNumber} opened on ${opened.cashDrawerName}. Ready for billing.`);
+        }}
+      />
 
       {/* Gold Rate Updates Subtle Banner (Quote Protection) */}
       {hasRateUpdates && currentInvoice && currentInvoice.lines.length > 0 && (
